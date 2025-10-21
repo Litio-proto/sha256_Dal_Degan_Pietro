@@ -1,0 +1,1 @@
+# sha256_Dal_Degan_Pietro
