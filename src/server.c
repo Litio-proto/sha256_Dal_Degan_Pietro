@@ -15,7 +15,15 @@
 #define NUM_THREADS 5
 
 static int serverattivo=1;
+static int fifofiledes= -1;
+static pthread_mutex_t condizionecoda= PTHREAD_MUTEX_INITIALIZER;
+static richiestathread *primocoda=NULL;
 
+typedef struct richiestathread{
+    char percorso[PERCORSO_MASSIMO];
+    pthread_cond_t condizione;
+    struct richiestathread *successivo;
+}richiestathread;
 typedef struct richiestamessaggio{
     pid_t pidcliente;
     char percorsofile[PERCORSO_MASSIMO];
@@ -99,4 +107,31 @@ int main(){
     unlink("/tmp/fiforichiesta");
     printf("server terminato in modo corretto\n");
     fflush(stdout);
+}
+
+
+void arrestasegnale(int segnale){
+    if(segnale== SIGINT ||segnale == SIGTERM){
+        terminaserver();
+    }
+}
+
+void terminaserver(){
+    serverattivo=0;
+    printf("terminazione del server\n");
+    fflush(stdout);
+    pthread_cond_broadcast(&condizionecoda);
+    if(fifofiledes!= -1){
+        close(fifofiledes);
+        fifofiledes=-1;
+    }
+
+    pthread_mutex_lock(&condizionecoda);
+    richiestathread *richiesta = primocoda;
+    while(richiesta!= NULL){
+        pthread_cond_broadcast(&richiesta->condizione);
+        richiesta= richiesta->successivo;
+    }
+
+    pthread_mutex_unlock(&condizionecoda);
 }
