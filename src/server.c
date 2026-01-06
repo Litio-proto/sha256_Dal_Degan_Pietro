@@ -16,11 +16,15 @@
 
 static int serverattivo=1;
 static int fifofiledes= -1;
-static pthread_mutex_t condizionecoda= PTHREAD_MUTEX_INITIALIZER;
-static richiestathread *primocoda=NULL;
+
+static pthread_mutex_t mutexcoda= PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t condizionecoda= PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t prenotamutex= PTHREAD_MUTEX_INITIALIZER;
+static pthread_t cachemutex= PTHREAD_MUTEX_INITIALIZER;
+
+static richiestathread *primoprenotazioni=NULL;
 static richiestacoda *primocoda =NULL;
-static pthread_cond_t condizionecoda= PTHREAD_MUTEX_INITIALIZER;
-static pthread_t prenotamutex= PTHREAD_MUTEX_INITIALIZER;
+static strutcache *primacache=NULL;
 
 typedef struct richiestathread{
     char percorso[PERCORSO_MASSIMO];
@@ -40,6 +44,19 @@ typedef struct richiestamessaggio{
     char percorsofile[PERCORSO_MASSIMO];
     char fiforisposta[PERCORSO_MASSIMO];
 } richiestamessaggio;
+
+typedef struct risposta{
+    char percorso[PERCORSO_MASSIMO];
+    char hash[8192];
+}risposta;
+
+typedef struct strutcache{
+    char percorso[PERCORSO_MASSIMO];
+    char hash[8192];
+    off_t dimensione;
+    time_t modifica;
+    struct strutcache *successivo;
+}strutcache;
 
 int main(){
     //segnali per la terminazione del collegamento
@@ -77,7 +94,7 @@ int main(){
         perror("Avvenuto un errore nell'apertura della fifo");
         return 1;
     }
-    listacomandi();
+    mostracomandi();
 
     //ciclo del server
     while(serverattivo== 1){
@@ -302,12 +319,12 @@ void console(void *arg){
 
             if(strlen(cmd)==0){
                 continue;
-            }else if(strcmp(cmd,"showcache")==0){
-
-            }else if(strcmp(cmd,"clearcache")==0){
-
-            }else if(strcmp(cmd,"exit")==0){
-                shutdownserver();
+            }else if(strcmp(cmd,"mostracache")==0){
+                mostracache();
+            }else if(strcmp(cmd,"svuotacache")==0){
+                svuotacache();
+            }else if(strcmp(cmd,"chiudi")==0){
+                terminaserver();
                 break;
             }else{
                 printf("comando non riconosciuto\n");
@@ -318,11 +335,149 @@ void console(void *arg){
     return NULL
 }
 
+int inviarisposta(const char *fiforisposta, const risposta *risp, const char *errore){
+    int fifofiledes= open(fiforisposta, O_WRONLY | O_NONBLOCK);
+    if(fifofiledes==-1){
+        return -1;
+    }
+
+    if(errore == NULL){
+        printf("%s: %s\n",risp->percorso,risp->hash);
+        fflush(stdout);
+
+        write(fifofiledes, risp, sizeof(risposta));
+        close(fifofiledes);
+        return 0;
+    }else{
+        printf("errore\n");
+        fflush(stdout);
+        write(fifofiledes,errore,strlen(errore)+1);
+        close(fifofiledes);
+        return -1;
+    }
+}
+
 int processionerichieste(const char *percorso, const char *fiforisposta){
     risposta messaggio;
     strct stat strut;
 
     if(stat(percorso, &strt)==-1){
-        
+        inviarisposta(fiforisposta,NULL,"file non trovato");
+        return -1;
+    }
+
+    //controlla cache
+
+    richiestathread *prenotazione= cercaprenotazione(percorso);
+    if(prenotazione){
+        pthread_mutex_lock(&prenotamutex);
+        pthread_cond_wait(&prenotazione->condizione,&prenotamutex);
+        pthread_mutex_unlock(&prenotamutex);
+
+    }
+
+    //trova in cache
+
+    inviarisposta(fifofiledes, NULL,"file non elaborato");
+    return -1;
+
+    char hash[8192];
+    if(calcolahash(percorso,hash)==-1){
+        eliminaprenotazione(percorso);
+        inviarisposta(fiforisposta,NULL,"errore calcolo hash");
+        return -1;
+    }
+
+    //aggiornamento cache
+    return 1;
+}
+
+void mostracache(){
+    pthread_mutex_lock(&cachemutex);
+    strutcache *attuale=primacache;
+    int c=0;
+
+    printf("CACHE:\n");
+    
+    for(strutcache *attuale=primacache, c=0; attuale!=NULL;attuale=attuale->successivo){
+        printf("%d. %s->%s  %ld bytes\n", ++c, attuale->percorso, attuale->hash, attuale->dimensione);
+    }
+
+    if (count==0){
+        printf("CACHE VUOTA\n");
+    }
+    printf("-----------------------------\n\n");
+    pthread_mutex_unlock(&cachemutex);
+    fflush(stdout);
+}
+
+void svuotacache(){
+    pthread_mutex_lock(&cachemutex);
+    for(strutcache *attuale=primacache, *successivo; attuale!=NULL; attuale=successivo){
+        successivo=attuale->successivo;
+        free(attuale);
+    }
+    primacache=NULL;
+    pthread_mutex_unlock(&cachemutex);
+    printf("cache svuotata\n");
+    fflush(stdout);
+}
+
+strutcache *cercaincache(const char *percorso){
+    pthread_mutex_lock(&cachemutex);
+
+    for(strutcache *attuale=primacache, *precedente=NULL; attuale!=NULL; precedente=attuale, attuale=attuale->successivo){
+        if(strcmp(attuale->percorso, percorso)==0){
+            if(filecachemodificato(percorso, attuale->modifica)){
+                if(precedente!=NULL){
+                    precedente->successivo=attuale->successivo;
+                }else{
+                    primacache=attuale->successivo;
+                }
+                free(attuale);
+                break;
+            }
+        }
+    }
+
+    pthread_mutex_unlock(&cachemutex);
+    return NULL;
+}
+
+void aggiungiacache(const char *percorso, const char *hash, off_t dimensione){
+    struct stat informazionifile;
+    strutcache *nuovoelemento= malloc(sizeof(strutcache));
+    strcpy(nuovoelemento->percorso, percorso);
+    strcpy(nuovoelemento->hash,hash);
+    nuovoelemento->dimensione=dimensione;
+    if(stat(percorso, &informazionifile)==-1){
+        nuovoelemento->modifica=time(NULL);
+    }else{
+        nuovoelemento->modifica=informazionifile.st_mttime;
+    }
+    pthread_mutex_lock(&cachemutex)
+    nuovoelemento->successivo=primacache;
+    primacache=nuovoelemento;
+    pthread_mutex_unlock(&cachemutex);
+}
+
+int filecachemodificato(const char *percorso, time_t tempoincache){
+    struct stat informazionifile;
+    if(stat(percorso,&informazionifile)==-1){
+        return 1;
+    }else{
+        return informazionifile.st_mtime> tempoincache;
     }
 }
+
+void mostracomandi(){
+    printf("\n");
+    printf("COMANDI:\n");
+    printf("mostracache: visualizza il contenuto della cache\n");
+    printf("svuotacache: pulisce la cache completamente\n");
+    printf("chiudi: chiude il server in modo sicuro\n");
+    printf("-----------------------------\n\n");
+    printf("\n");
+    fflush(stdout);
+}
+
