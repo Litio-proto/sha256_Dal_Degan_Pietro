@@ -20,7 +20,8 @@ static int fifofiledes= -1;
 static pthread_mutex_t mutexcoda= PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t condizionecoda= PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t prenotamutex= PTHREAD_MUTEX_INITIALIZER;
-static pthread_t cachemutex= PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t cachemutex= PTHREAD_MUTEX_INITIALIZER;
+static pthread_t threadpool[NUM_THREADS];
 
 static richiestathread *primoprenotazioni=NULL;
 static richiestacoda *primocoda =NULL;
@@ -37,8 +38,9 @@ typedef struct richiestacoda{
     char fiforisposta[PERCORSO_MASSIMO];
     pid_t pidcliente;
     off_t dimensione;
-    struct richiestacoda *prossimo;
+    struct richiestacoda *successivo;
 }richiestacoda;
+
 typedef struct richiestamessaggio{
     pid_t pidcliente;
     char percorsofile[PERCORSO_MASSIMO];
@@ -47,12 +49,12 @@ typedef struct richiestamessaggio{
 
 typedef struct risposta{
     char percorso[PERCORSO_MASSIMO];
-    char hash[8192];
+    char hash[65];
 }risposta;
 
 typedef struct strutcache{
     char percorso[PERCORSO_MASSIMO];
-    char hash[8192];
+    char hash[65];
     off_t dimensione;
     time_t modifica;
     struct strutcache *successivo;
@@ -77,7 +79,7 @@ int main(){
     for(int i=0;i<NUM_THREADS;i++){
         int *id= malloc(sizeof(int));
         *id=i;
-        if(pthread_create(&poolthread[i], NULL, threadattivi,id )!=0){
+        if(pthread_create(&threadpool[i], NULL, threadattivi,id )!=0){
             printf("errore nella creazione del thread");
             return 1;
         }
@@ -125,7 +127,7 @@ int main(){
     pthread_join(threadconsoleid,NULL);
 
     for(int i=0;i<NUM_THREADS;i++){
-        pthread_join(poolthread[i],NULL);
+        pthread_join(threadpool[i],NULL);
     }
     if(fifofiledes!=-1){
         close(fifofiledes);
@@ -166,37 +168,39 @@ void terminaserver(){
 
 void inserisciincoda(const char *percorso, const char *fiforisposta,pid_t pidcliente, off_t dimensione){
     richiestacoda *nuovarichiesta= malloc(sizeof(richiestacoda));
+
+
     snprintf(nuovarichiesta->percorso,PERCORSO_MASSIMO, "%s", percorso);
     snprintf(nuovarichiesta->fiforisposta,PERCORSO_MASSIMO, "%s", fiforisposta);
     nuovarichiesta->pidcliente=pidcliente;
     nuovarichiesta->dimensione=dimensione;
-    nuovarichiesta->prossimo=NULL;
+    nuovarichiesta->successivo=NULL;
 
-    pthread_mutex_lock(&condizionecoda);
+    pthread_mutex_lock(&mutexcoda);
     if(primocoda==NULL){
         primocoda= nuovarichiesta;
-        nuovarichiesta->prossimo=NULL;
+        nuovarichiesta->successivo=NULL;
 
     }else if(dimensione <=primocoda->dimensione){
-        nuovarichiesta->prossimo=primocoda;
+        nuovarichiesta->successivo=primocoda;
         primocoda= nuovarichiesta;
     }else{
         richiestacoda *attuale=primocoda;
-        while(attuale->prossimo !=NULL && attuale->prossimo>dimensione <= dimensione){
-            attuale = attuale->prossimo;
+        while(attuale->successivo !=NULL && attuale->successivo->dimensione <= dimensione){
+            attuale = attuale->successivo;
         }
 
-        nuovarichiesta -> successivo= attuale->prossimo;
-        attuale->prossimo=nuovarichiesta;
+        nuovarichiesta -> successivo= attuale->successivo;
+        attuale->successivo=nuovarichiesta;
     }
 
     pthread_cond_broadcast(&condizionecoda);
     pthread_mutex_unlock(&mutexcoda);
 }
 
-richiestacoda eliminadacoda(){
-    pthread_mutex_lock(&condizionecoda);
-    while(!primocoda && serverattivo){
+richiestacoda *eliminadacoda(){
+    pthread_mutex_lock(&mutexcoda);
+    while(primocoda == NULL && serverattivo){
         pthread_cond_wait(&condizionecoda, &mutexcoda);
     }
 
@@ -206,7 +210,7 @@ richiestacoda eliminadacoda(){
     }
     richiestacoda *richiestatemp= primocoda;
 
-    primocoda= primocoda->prossimo;
+    primocoda= primocoda->successivo;
     pthread_mutex_unlock(&mutexcoda);
     return richiestatemp;
 }
@@ -214,17 +218,21 @@ richiestacoda eliminadacoda(){
 static richiestathread *prenotatesta = NULL;
 richiestathread *cercaprenotazione(const char *percorso){
     pthread_mutex_lock(&prenotamutex);
-    richiestathread *attuale=primocoda;
-    for(richiestathread *preno = prenotatesta; preno; preno = preno->successivo ){
-        if(strcmp(preno->percorso, percorso)<0){
+    for(richiestathread *preno=prenotatesta; preno!=NULL; preno = preno->successivo ){
+        if(strcmp(preno->percorso, percorso)==0){
             pthread_mutex_unlock(&prenotamutex);
             return preno;
         }
     }
     richiestathread *ric=malloc(sizeof(richiestathread));
+
+    if(ric==NULL){
+        pthread_mutex_unlock(&prenotamutex);
+        return NULL;
+    }
     strcpy(ric->percorso, percorso);
     pthread_cond_init(&ric->condizione,NULL);
-    ric->prossimo=prenotatesta;
+    ric->successivo=prenotatesta;
 
     prenotatesta=ric;
     pthread_mutex_unlock(&prenotamutex);
@@ -236,9 +244,10 @@ void eliminaprenotazione(const char *percorso){
     richiestathread *attuale=prenotatesta;
     richiestathread *precedente=NULL;
     
-    for(richiestathread **preno =&prenotatesta; *preno;preno=&(*preno)->successivo){
+    for(richiestathread **preno =&prenotatesta; *preno!=NULL;preno=&((*preno)->successivo)){
         if(strcmp((*preno)->percorso,percorso)==0){
-            *preno = preno->successivo;
+            richiestathread *temp= *preno;
+            *preno = temp->successivo;
             pthread_cond_broadcast(&attuale->condizione);
             pthread_cond_destroy(&attuale->condizione);
             free(attuale);
@@ -403,7 +412,7 @@ void mostracache(){
         printf("%d. %s->%s  %ld bytes\n", ++c, attuale->percorso, attuale->hash, attuale->dimensione);
     }
 
-    if (count==0){
+    if (c==0){
         printf("CACHE VUOTA\n");
     }
     printf("-----------------------------\n\n");
@@ -436,6 +445,9 @@ strutcache *cercaincache(const char *percorso){
                 }
                 free(attuale);
                 break;
+            }else{
+                pthread_mutex_unlock(&cachemutex);
+                return attuale;
             }
         }
     }
@@ -453,9 +465,9 @@ void aggiungiacache(const char *percorso, const char *hash, off_t dimensione){
     if(stat(percorso, &informazionifile)==-1){
         nuovoelemento->modifica=time(NULL);
     }else{
-        nuovoelemento->modifica=informazionifile.st_mttime;
+        nuovoelemento->modifica=informazionifile.st_mtime;
     }
-    pthread_mutex_lock(&cachemutex)
+    pthread_mutex_lock(&cachemutex);
     nuovoelemento->successivo=primacache;
     primacache=nuovoelemento;
     pthread_mutex_unlock(&cachemutex);
