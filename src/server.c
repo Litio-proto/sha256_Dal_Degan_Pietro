@@ -88,7 +88,7 @@ int main(){
 
     //crea thread console
     pthread_t threadconsoleid;
-    pthread_create(&threadconsoleid, NULL, threadattivi, NULL);
+    pthread_create(&threadconsoleid, NULL, console, NULL)!=0;
 
     //apertura fifo
     fifofiledes= open("/tmp/fiforichiesta", O_RDONLY| O_NONBLOCK);
@@ -137,6 +137,8 @@ int main(){
     unlink("/tmp/fiforichiesta");
     printf("server terminato in modo corretto\n");
     fflush(stdout);
+
+    return 0;
 }
 
 
@@ -147,28 +149,32 @@ void arrestasegnale(int segnale){
 }
 
 void terminaserver(){
-    serverattivo=0;
     printf("terminazione del server\n");
     fflush(stdout);
+    serverattivo=0;
     pthread_cond_broadcast(&condizionecoda);
+    pthread_mutex_lock(&prenotamutex);
+    richiestathread *preno = prenotatesta;
+
+    while(preno!= NULL){
+        pthread_cond_broadcast(&preno->condizione);
+        preno= preno->successivo;
+    }
+
+    pthread_mutex_unlock(&prenotamutex);
+
     if(fifofiledes!= -1){
         close(fifofiledes);
         fifofiledes=-1;
     }
-
-    pthread_mutex_lock(&condizionecoda);
-    richiestathread *richiesta = primocoda;
-    while(richiesta!= NULL){
-        pthread_cond_broadcast(&richiesta->condizione);
-        richiesta= richiesta->successivo;
-    }
-
-    pthread_mutex_unlock(&condizionecoda);
 }
 
 void inserisciincoda(const char *percorso, const char *fiforisposta,pid_t pidcliente, off_t dimensione){
     richiestacoda *nuovarichiesta= malloc(sizeof(richiestacoda));
-
+    if(!nuovarichiesta){
+        fprintf(stderr, "errore malloc\n");
+        return;
+    }
 
     snprintf(nuovarichiesta->percorso,PERCORSO_MASSIMO, "%s", percorso);
     snprintf(nuovarichiesta->fiforisposta,PERCORSO_MASSIMO, "%s", fiforisposta);
@@ -177,16 +183,13 @@ void inserisciincoda(const char *percorso, const char *fiforisposta,pid_t pidcli
     nuovarichiesta->successivo=NULL;
 
     pthread_mutex_lock(&mutexcoda);
-    if(primocoda==NULL){
-        primocoda= nuovarichiesta;
-        nuovarichiesta->successivo=NULL;
-
-    }else if(dimensione <=primocoda->dimensione){
+    if(!primocoda|| dimensione <primocoda->dimensione){
         nuovarichiesta->successivo=primocoda;
         primocoda= nuovarichiesta;
+
     }else{
         richiestacoda *attuale=primocoda;
-        while(attuale->successivo !=NULL && attuale->successivo->dimensione <= dimensione){
+        while(attuale->successivo && attuale->successivo->dimensione <= dimensione){
             attuale = attuale->successivo;
         }
 
@@ -194,7 +197,7 @@ void inserisciincoda(const char *percorso, const char *fiforisposta,pid_t pidcli
         attuale->successivo=nuovarichiesta;
     }
 
-    pthread_cond_broadcast(&condizionecoda);
+    pthread_cond_signal(&condizionecoda);
     pthread_mutex_unlock(&mutexcoda);
 }
 
@@ -218,22 +221,26 @@ richiestacoda *eliminadacoda(){
 static richiestathread *prenotatesta = NULL;
 richiestathread *cercaprenotazione(const char *percorso){
     pthread_mutex_lock(&prenotamutex);
-    for(richiestathread *preno=prenotatesta; preno!=NULL; preno = preno->successivo ){
-        if(strcmp(preno->percorso, percorso)==0){
+    richiestathread *attuale= prenotatesta;
+    while(attuale!=NULL){
+        if(strcmp(attuale->percorso, percorso)==0){
             pthread_mutex_unlock(&prenotamutex);
-            return preno;
+            return attuale;
         }
+        attuale=attuale->successivo;
     }
+
     richiestathread *ric=malloc(sizeof(richiestathread));
 
     if(ric==NULL){
+        fprintf(stderr, "errore malloc in cercaprenotazione");
         pthread_mutex_unlock(&prenotamutex);
         return NULL;
     }
     strcpy(ric->percorso, percorso);
     pthread_cond_init(&ric->condizione,NULL);
     ric->successivo=prenotatesta;
-
+    
     prenotatesta=ric;
     pthread_mutex_unlock(&prenotamutex);
     return NULL;
@@ -244,10 +251,13 @@ void eliminaprenotazione(const char *percorso){
     richiestathread *attuale=prenotatesta;
     richiestathread *precedente=NULL;
     
-    for(richiestathread **preno =&prenotatesta; *preno!=NULL;preno=&((*preno)->successivo)){
-        if(strcmp((*preno)->percorso,percorso)==0){
-            richiestathread *temp= *preno;
-            *preno = temp->successivo;
+    while(attuale!=NULL){
+        if(strcmp(attuale->percorso,percorso)==0){
+            if(precedente!=NULL){
+                precedente->successivo=attuale->successivo;
+            }else{
+                prenotatesta= attuale->successivo;
+            }
             pthread_cond_broadcast(&attuale->condizione);
             pthread_cond_destroy(&attuale->condizione);
             free(attuale);
@@ -281,15 +291,17 @@ int calcolahash(const char *percfifo, char *rishash){
             fclose(file);
             return -1;
         }
-        if(ferror(file)){
+    }
+
+    if(ferror(file)){
             perror("errore lettura");
             fclose(file);
             return -1;
         }
-    }
 
-    if(feof(file)==0){
-        perror("errore lettura");
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    if(SHA256_Final(hash,&ctx)!=1){
+        fprintf(stderr, "SHA256 fallimento\n");
         fclose(file);
         return -1;
     }
@@ -303,12 +315,15 @@ int calcolahash(const char *percfifo, char *rishash){
     return 0;
 }
 
-void threadattivi(void *arg){
+void *threadattivi(void *arg){
     int id= *((int*)arg);
     free(arg);
 
-    richiestacoda *richiesta;
-    while(serverattivo && (richiesta=eliminadacoda())){
+    while(serverattivo){
+        richiestacoda *richiesta=eliminadacoda();
+        if(richiesta==NULL){
+            break;
+        }
         processionerichieste(richiesta-> percorso, richiesta->fiforisposta);
         free(richiesta);
     }
@@ -316,18 +331,17 @@ void threadattivi(void *arg){
     return NULL;
 }
 
-void console(void *arg){
+void *console(void *arg){
     char cmd[256];
-    printf("thread terminato");
+    printf("server attivo:\n");
     fflush(stdout);
 
     while(serverattivo){
-        fflush(stdout);
         if(fgets(cmd, sizeof(cmd), stdin)){
             cmd[strcspn(cmd,"\n")]=0;
 
-            if(strlen(cmd)==0){
-                continue;
+            if(strcmp(cmd,"mostracomandi")==0){
+                mostracomandi();
             }else if(strcmp(cmd,"mostracache")==0){
                 mostracache();
             }else if(strcmp(cmd,"svuotacache")==0){
@@ -335,18 +349,24 @@ void console(void *arg){
             }else if(strcmp(cmd,"chiudi")==0){
                 terminaserver();
                 break;
-            }else{
+            }else if(strlen(cmd)>0){
                 printf("comando non riconosciuto\n");
             }
+        }else{
+            if(feof(stdin)){
+                printf("EOF rilevato, terminazione console\n");
+            }
+            break;
         }
     }
-
-    return NULL
+    printf("console terminata\n");
+    fflush(stdout);
+    return NULL;
 }
 
 int inviarisposta(const char *fiforisposta, const risposta *risp, const char *errore){
-    int fifofiledes= open(fiforisposta, O_WRONLY | O_NONBLOCK);
-    if(fifofiledes==-1){
+    int filedes= open(fiforisposta, O_WRONLY | O_NONBLOCK);
+    if(filedes==-1){
         return -1;
     }
 
@@ -354,50 +374,69 @@ int inviarisposta(const char *fiforisposta, const risposta *risp, const char *er
         printf("%s: %s\n",risp->percorso,risp->hash);
         fflush(stdout);
 
-        write(fifofiledes, risp, sizeof(risposta));
-        close(fifofiledes);
+        write(filedes, risp, sizeof(risposta));
+        close(filedes);
         return 0;
     }else{
         printf("errore\n");
         fflush(stdout);
-        write(fifofiledes,errore,strlen(errore)+1);
-        close(fifofiledes);
+        write(filedes,errore,strlen(errore));
+        close(filedes);
         return -1;
     }
 }
 
 int processionerichieste(const char *percorso, const char *fiforisposta){
     risposta messaggio;
-    strct stat strut;
+    struct stat strut;
 
-    if(stat(percorso, &strt)==-1){
+    if(stat(percorso, &strut)==-1){
         inviarisposta(fiforisposta,NULL,"file non trovato");
         return -1;
     }
 
     //controlla cache
+    strutcache *incache= cercaincache(percorso);
+    if(incache!=NULL){
+        printf("cache hit per %s\n",percorso);
+        fflush(stdout);
+        strcpy(messaggio.hash, incache->hash);
+        strcpy(messaggio.percorso, percorso);
+        inviarisposta(fiforisposta, &messaggio,NULL);
+        return 1;
+    }
 
     richiestathread *prenotazione= cercaprenotazione(percorso);
-    if(prenotazione){
+    if(prenotazione !=NULL){
         pthread_mutex_lock(&prenotamutex);
         pthread_cond_wait(&prenotazione->condizione,&prenotamutex);
         pthread_mutex_unlock(&prenotamutex);
-
+        
+        incache= cercaincache(percorso);
+        if(incache!=NULL){
+            printf("cache hit per %s\n",percorso);
+            fflush(stdout);
+            strcpy(messaggio.hash, incache->hash);
+            strcpy(messaggio.percorso, percorso);
+            inviarisposta(fiforisposta, &messaggio,NULL);
+            return 1;
+        }
+        inviarisposta(fiforisposta, NULL,"file non elaborato");
+        return -1;
     }
 
-    //trova in cache
-
-    inviarisposta(fifofiledes, NULL,"file non elaborato");
-    return -1;
-
-    char hash[8192];
+    char hash[65];
     if(calcolahash(percorso,hash)==-1){
         eliminaprenotazione(percorso);
         inviarisposta(fiforisposta,NULL,"errore calcolo hash");
         return -1;
     }
 
-    //aggiornamento cache
+    strcpy(messaggio.hash, hash);
+    strcpy(messaggio.percorso, percorso);
+    aggiungiacache(percorso,hash,strut.st_size);
+    eliminaprenotazione(percorso);
+    inviarisposta(fiforisposta,&messaggio,NULL);
     return 1;
 }
 
@@ -408,12 +447,14 @@ void mostracache(){
 
     printf("CACHE:\n");
     
-    for(strutcache *attuale=primacache, c=0; attuale!=NULL;attuale=attuale->successivo){
+    for(strutcache *attuale=primacache; attuale!=NULL;attuale=attuale->successivo){
         printf("%d. %s->%s  %ld bytes\n", ++c, attuale->percorso, attuale->hash, attuale->dimensione);
     }
 
     if (c==0){
         printf("CACHE VUOTA\n");
+    }else{
+        printf("elementi nella cache: %d\n",c);
     }
     printf("-----------------------------\n\n");
     pthread_mutex_unlock(&cachemutex);
@@ -485,6 +526,7 @@ int filecachemodificato(const char *percorso, time_t tempoincache){
 void mostracomandi(){
     printf("\n");
     printf("COMANDI:\n");
+    printf("mostracomandi: visualizza i comandi disponibili\n");
     printf("mostracache: visualizza il contenuto della cache\n");
     printf("svuotacache: pulisce la cache completamente\n");
     printf("chiudi: chiude il server in modo sicuro\n");
