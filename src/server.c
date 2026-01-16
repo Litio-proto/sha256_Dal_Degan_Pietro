@@ -14,19 +14,6 @@
 #define PERCORSO_MASSIMO 1024
 #define NUM_THREADS 5
 
-static int serverattivo=1;
-static int fifofiledes= -1;
-
-static pthread_mutex_t mutexcoda= PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t condizionecoda= PTHREAD_COND_INITIALIZER;
-static pthread_mutex_t prenotamutex= PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t cachemutex= PTHREAD_MUTEX_INITIALIZER;
-static pthread_t threadpool[NUM_THREADS];
-
-static richiestathread *primoprenotazioni=NULL;
-static richiestacoda *primocoda =NULL;
-static strutcache *primacache=NULL;
-
 typedef struct richiestathread{
     char percorso[PERCORSO_MASSIMO];
     pthread_cond_t condizione;
@@ -60,6 +47,19 @@ typedef struct strutcache{
     struct strutcache *successivo;
 }strutcache;
 
+static volatile int serverattivo=1;
+static int fifofiledes= -1;
+
+static pthread_mutex_t mutexcoda= PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t condizionecoda= PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t prenotamutex= PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t cachemutex= PTHREAD_MUTEX_INITIALIZER;
+static pthread_t threadpool[NUM_THREADS];
+
+static richiestathread *primoprenotazioni=NULL;
+static richiestacoda *primocoda =NULL;
+static strutcache *primacache=NULL;
+
 int main(){
     //segnali per la terminazione del collegamento
     signal(SIGINT, arrestasegnale);
@@ -88,7 +88,10 @@ int main(){
 
     //crea thread console
     pthread_t threadconsoleid;
-    pthread_create(&threadconsoleid, NULL, console, NULL)!=0;
+    if(pthread_create(&threadconsoleid, NULL, console, NULL)!=0){
+        printf("errore nella creazioen della console\n");
+        return 1;
+    }
 
     //apertura fifo
     fifofiledes= open("/tmp/fiforichiesta", O_RDONLY| O_NONBLOCK);
@@ -234,8 +237,9 @@ richiestathread *cercaprenotazione(const char *percorso){
 
     if(ric==NULL){
         fprintf(stderr, "errore malloc in cercaprenotazione");
+        fflush(stderr);
         pthread_mutex_unlock(&prenotamutex);
-        return NULL;
+        return (richiestathread*)-1;
     }
     strcpy(ric->percorso, percorso);
     pthread_cond_init(&ric->condizione,NULL);
@@ -243,7 +247,7 @@ richiestathread *cercaprenotazione(const char *percorso){
     
     prenotatesta=ric;
     pthread_mutex_unlock(&prenotamutex);
-    return NULL;
+    return 0;
 }
 
 void eliminaprenotazione(const char *percorso){
@@ -407,6 +411,10 @@ int processionerichieste(const char *percorso, const char *fiforisposta){
     }
 
     richiestathread *prenotazione= cercaprenotazione(percorso);
+    if(prenotazione == (richiestathread*)-1){
+        inviarisposta(fiforisposta,NULL,"errore interno server");
+        return -1;
+    }
     if(prenotazione !=NULL){
         pthread_mutex_lock(&prenotamutex);
         pthread_cond_wait(&prenotazione->condizione,&prenotamutex);
