@@ -56,9 +56,28 @@ static pthread_mutex_t prenotamutex= PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t cachemutex= PTHREAD_MUTEX_INITIALIZER;
 static pthread_t threadpool[NUM_THREADS];
 
-static richiestathread *primoprenotazioni=NULL;
 static richiestacoda *primocoda =NULL;
 static strutcache *primacache=NULL;
+static richiestathread *prenotatesta = NULL;
+
+void arrestasegnale(int segnale);
+void terminaserver();
+void inserisciincoda(const char *percorso, const char *fiforisposta,pid_t pidcliente, off_t dimensione);
+richiestacoda *eliminadacoda();
+richiestathread *cercaprenotazione(const char *percorso);
+void eliminaprenotazione(const char *percorso);
+int calcolahash(const char *percfifo, char *rishash);
+void *threadattivi(void *arg);
+void *console(void *arg);
+int inviarisposta(const char *fiforisposta, const risposta *risp, const char *errore);
+int processionerichieste(const char *percorso, const char *fiforisposta);
+void mostracache();
+void svuotacache();
+strutcache *cercaincache(const char *percorso);
+void aggiungiacache(const char *percorso, const char *hash, off_t dimensione);
+int filecachemodificato(const char *percorso, time_t tempoincache);
+void mostracomandi();
+
 
 int main(){
     //segnali per la terminazione del collegamento
@@ -221,7 +240,6 @@ richiestacoda *eliminadacoda(){
     return richiestatemp;
 }
 
-static richiestathread *prenotatesta = NULL;
 richiestathread *cercaprenotazione(const char *percorso){
     pthread_mutex_lock(&prenotamutex);
     richiestathread *attuale= prenotatesta;
@@ -247,7 +265,7 @@ richiestathread *cercaprenotazione(const char *percorso){
     
     prenotatesta=ric;
     pthread_mutex_unlock(&prenotamutex);
-    return 0;
+    return NULL;
 }
 
 void eliminaprenotazione(const char *percorso){
@@ -263,7 +281,6 @@ void eliminaprenotazione(const char *percorso){
                 prenotatesta= attuale->successivo;
             }
             pthread_cond_broadcast(&attuale->condizione);
-            pthread_cond_destroy(&attuale->condizione);
             free(attuale);
             break;
         }

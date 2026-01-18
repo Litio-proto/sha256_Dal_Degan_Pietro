@@ -12,7 +12,7 @@
 
 #define PERCORSO_MASSIMO 1024
 
-char fifo[PERCORSO_MASSIMO]= {0};
+static char fifo[PERCORSO_MASSIMO]= {0};
 
 typedef struct richiestamessaggio{
     pid_t pidcliente;
@@ -31,6 +31,7 @@ int creaFifoRisposta(char *fifo_ricezione,pid_t pid_personale);
 int prepInviaRichiesta(char *fifo_ricezione,char *arguvec,pid_t pid_personale);
 void arrestaCliente(char *fifo_ricezione);
 void arrestactrl(int com);
+int attesarisposta(int rispostafifodes,char *percorso ,int attesa);
 
 int main(int argucount, char  *arguvect[] ){
     //controllo di avere almeno due argomenti di cui primo il nome, altrimenti errore
@@ -72,61 +73,58 @@ int main(int argucount, char  *arguvect[] ){
         return 1;
     }
 
-    int risultato=attesarisposta(rispostafifodes,arguvect[1],26);
+    int risultato=attesarisposta(rispostafifodes,arguvect[1],30);
 
     close(rispostafifodes);
     unlink(fifo_ricezione);
 
     //risultato dell'azione
     if(risultato==1){
-        printf("successo");
+        printf("successo\n");
         return 0;
     }else if(risultato==0){
-        printf("richiesta eseguita con errore");
+        printf("richiesta eseguita con errore\n");
         return 1;
     }else{
-        printf("errore con il server");
+        printf("errore con il server\n");
         return 1;
     }
 }
 
 int attesarisposta(int rispostafifodes,char *percorso ,int attesa){
-    struct timespec tempoinizio;
-    struct timespec tempoattuale;
-    struct timeval tempovalore;
+    struct timeval tempoinizio;
+    struct timeval tempoattuale;
 
-    gettimeofday(&tempovalore,NULL);
-    tempoinizio.tv_sec=tempovalore.tv_sec;
-    tempoinizio.tv_nsec=tempovalore.tv_usec *1000;
+    gettimeofday(&tempoinizio,NULL);
 
     int flags= fcntl(rispostafifodes,F_GETFL,0);
     fcntl(rispostafifodes,F_SETFL, flags|O_NONBLOCK);
 
     while(1){
-        gettimeofday(&tempovalore,NULL);
-        tempoattuale.tv_sec= tempovalore.tv_sec;
-        tempoattuale.tv_nsec=tempovalore.tv_usec*1000;
-        double tempotrascorso= (tempoattuale.tv_sec-tempoinizio.tv_sec)+(tempoattuale.tv_nsec-tempoinizio.tv_nsec)/(1e9);
-        
+        gettimeofday(&tempoattuale,NULL);
+        double tempotrascorso= (tempoattuale.tv_sec-tempoinizio.tv_sec)+(tempoattuale.tv_usec-tempoinizio.tv_usec)/(1000000.0);
         if(tempotrascorso>= attesa){
             return -1;
         }
 
-        char mem[8192];
+        char mem[8192]= {0};
         ssize_t bytesletti= read(rispostafifodes,mem,sizeof(mem)-1);
 
-        if(bytesletti>0){
+        if(bytesletti>0 && bytesletti<sizeof(mem)){
             mem[bytesletti]='\0';
         }
 
         if(strncmp(mem,"ERRORE:",7)==0){
-            printf("errore server");
+            printf("errore server\n");
             return 0;
         }
 
         if(bytesletti>= sizeof(risposta)){
-            risposta *risp =(risposta*) mem;
-            if(strcmp(risp->percorso,percorso)== 0){
+            risposta risptemp;
+            memcpy(&risptemp,mem,sizeof(risposta));
+
+            if(strcmp(risptemp.percorso,percorso)== 0){
+                printf("file %s:%s\n", risptemp.percorso, risptemp.hash);
                 return 1;
             }else{
                 continue;
@@ -144,7 +142,7 @@ int attesarisposta(int rispostafifodes,char *percorso ,int attesa){
 
 int controllaNumArgomenti(int argucount, char *arguvec[]){
     if(argucount!=2){
-        fprintf(stderr, "file: %s, percorso file: percorso assente", arguvec[0]);
+        fprintf(stderr, "file: %s, percorso file: percorso assente\n", arguvec[0]);
         return 1;
     }
     return 0;
@@ -153,16 +151,16 @@ int controllaNumArgomenti(int argucount, char *arguvec[]){
 int esistenzaFile(char *arguvec){
     struct stat struttura;
     if(stat(arguvec,&struttura)==-1){
-        printf("file non trovato");
+        printf("file non trovato\n");
         return 1;
     }
     return 0;
 }
 
 int creaFifoRisposta(char *fifo_ricezione,pid_t pid_personale){
-    snprintf(fifo_ricezione, sizeof(fifo_ricezione),"/tmp/fiforisposta%d",pid_personale);
+    snprintf(fifo_ricezione, PERCORSO_MASSIMO,"/tmp/fiforisposta%d",pid_personale);
     if(mkfifo(fifo_ricezione,0666)== -1 && errno !=EEXIST){
-        printf("errore nella creazione della fifo");
+        printf("errore nella creazione della fifo\n");
         return 1;
     }
     return 0;
@@ -197,7 +195,7 @@ int prepInviaRichiesta(char *fifo_ricezione,char *arguvec,pid_t pid_personale){
         return 1;
     }
 
-    printf("richiesta avvenuta con successo con PID:%d, e file: %s", pid_personale, arguvec[1]);
+    printf("richiesta avvenuta con successo con PID:%d, e file: %s\n", pid_personale, arguvec);
     close(richiestafifodes);
     return 0;
 }
@@ -206,7 +204,7 @@ void arrestaCliente(char *fifo_ricezione){
     if(fifo_ricezione!= NULL){
         unlink(fifo_ricezione);
     }
-    printf("arresto completato");
+    printf("arresto completato\n");
     exit(1);
 }
 
