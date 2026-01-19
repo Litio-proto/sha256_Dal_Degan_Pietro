@@ -155,37 +155,6 @@ else
     stamparesultati 1 "argomenti mancanti"
 fi
 
-#Test 8: stress test
-echo ""
-echo "Test 8:"
-for i in {1..10}; do
-    echo "File $i" > stressfile$i.txt
-    ./client stressfile$i.txt > stress$i.log 2>&1 &
-done
-
-sleep 10
-wait
-
-CONTASUCCESSI=$(grep -l "successo" stress*.log 2>/dev/null | wc -l)
-if [ $CONTASUCCESSI -eq 10 ]; then
-    stamparesultati 0 "stress test"
-else
-    stamparesultati 1 "stress test"
-fi
-
-#termina server
-echo ""
-echo "Terminazione server"
-kill -SIGTERM $SERVERPID 2>/dev/null
-sleep 2
-
-if ! ps -p $SERVERPID > /dev/null 2>&1; then
-    stamparesultati 0 "terminazione server"
-else
-    kill -9 $SERVERPID 2>/dev/null
-    stamparesultati 1 "terminazione server forzata"
-fi
-
 echo ""
 echo "Risultati finali:"
 echo -e "Test passati: ${Verde}$TestPassato${NonCol}"

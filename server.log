@@ -1,0 +1,28 @@
+il server è in esecuzione...
+
+COMANDI:
+mostracomandi: visualizza i comandi disponibili
+mostracache: visualizza il contenuto della cache
+svuotacache: pulisce la cache completamente
+chiudi: chiude il server in modo sicuro
+-----------------------------
+
+
+server attivo:
+EOF rilevato, terminazione console
+console terminata
+richiesta inviata da 8268 per il file testfile1.txt
+testfile1.txt: afbc68cf8d17f0f887845759a4435dc624bb518b41d0ac093686458933c1bbb6
+richiesta inviata da 8310 per il file testfile1.txt
+richiesta inviata da 8311 per il file testfile2.txt
+richiesta inviata da 8312 per il file testfile3.txt
+cache hit per testfile1.txt
+testfile1.txt: afbc68cf8d17f0f887845759a4435dc624bb518b41d0ac093686458933c1bbb6
+testfile3.txt: c6acbc752346b9a433eb9276639b704f83d8c4f8db35049cbc49e43c3aa61a69
+testfile2.txt: 4c59dafb2ec9b8b30d141d8741151a42c5939817c8f788382b0fdd20da8c1e35
+richiesta inviata da 8340 per il file testfile3.txt
+cache hit per testfile3.txt
+testfile3.txt: c6acbc752346b9a433eb9276639b704f83d8c4f8db35049cbc49e43c3aa61a69
+richiesta inviata da 8347 per il file testfile3.txt
+cache hit per testfile3.txt
+testfile3.txt: c6acbc752346b9a433eb9276639b704f83d8c4f8db35049cbc49e43c3aa61a69
