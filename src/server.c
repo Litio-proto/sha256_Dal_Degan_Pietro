@@ -59,6 +59,7 @@ static pthread_t threadpool[NUM_THREADS];
 static richiestacoda *primocoda =NULL;
 static strutcache *primacache=NULL;
 static richiestathread *prenotatesta = NULL;
+static pthread_t threadconsoleid;
 
 void arrestasegnale(int segnale);
 void terminaserver();
@@ -77,12 +78,14 @@ strutcache *cercaincache(const char *percorso);
 void aggiungiacache(const char *percorso, const char *hash, off_t dimensione);
 int filecachemodificato(const char *percorso, time_t tempoincache);
 void mostracomandi();
+void gestiscisigterm(int sig);
 
 
 int main(){
     //segnali per la terminazione del collegamento
     signal(SIGINT, arrestasegnale);
     signal(SIGTERM, arrestasegnale);
+    signal(SIGUSR1, gestiscisigterm);
 
     //comunica l'accensione del server e pulisce lo stdout
     printf("il server è in esecuzione...\n");
@@ -105,8 +108,6 @@ int main(){
 
     }
 
-    //crea thread console
-    pthread_t threadconsoleid;
     if(pthread_create(&threadconsoleid, NULL, console, NULL)!=0){
         printf("errore nella creazioen della console\n");
         return 1;
@@ -163,6 +164,10 @@ int main(){
     return 0;
 }
 
+void gestiscisigterm(int sig){
+    (void)sig;
+}
+
 
 void arrestasegnale(int segnale){
     if(segnale== SIGINT ||segnale == SIGTERM){
@@ -189,6 +194,9 @@ void terminaserver(){
         close(fifofiledes);
         fifofiledes=-1;
     }
+
+    pthread_kill(threadconsoleid,SIGUSR1);
+    close(STDIN_FILENO);
 }
 
 void inserisciincoda(const char *percorso, const char *fiforisposta,pid_t pidcliente, off_t dimensione){
@@ -377,7 +385,9 @@ void *console(void *arg){
             if(feof(stdin)){
                 printf("EOF rilevato, terminazione console\n");
             }
-            break;
+            if(!serverattivo){
+                break;
+            }
         }
     }
     printf("console terminata\n");
@@ -392,7 +402,7 @@ int inviarisposta(const char *fiforisposta, const risposta *risp, const char *er
     }
 
     if(errore == NULL){
-        printf("%s: %s\n",risp->percorso,risp->hash);
+        printf("%s: hash -> %s\n",risp->percorso,risp->hash);
         fflush(stdout);
 
         write(filedes, risp, sizeof(risposta));
