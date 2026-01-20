@@ -23,9 +23,7 @@ CACHE:
 2. testfile2.txt->4c59dafb2ec9b8b30d141d8741151a42c5939817c8f788382b0fdd20da8c1e35  16 bytes
 3. testfile1.txt->afbc68cf8d17f0f887845759a4435dc624bb518b41d0ac093686458933c1bbb6  16 bytes
 elementi nella cache: 3
------------------------------
-
-terminazione del server
-console terminata
+----------------------------terminazione del server
 cache svuotata
+server terminato in modo correttocache svuotata
 server terminato in modo corretto
