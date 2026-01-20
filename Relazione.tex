@@ -1,0 +1,77 @@
+\documentclass{report}
+
+\title{\Huge Documentazione SHA256\\[0.5cm]
+    \Large Progetto: sistema server-client per calcolo hash SHA256
+    \Large Corso: Sistemi Operativi\\
+    \Large Opzione 2: Pthread e FIFO su Linux}
+\author{Dal Degan Pietro (VR500305)}
+
+\date{}
+
+\begin{document}
+\maketitle
+\newpage
+\tableofcontents
+\newpage
+
+\chapter{Architettura del sistema}
+Il progetto presenta un'architettura client-server basata su comunicazione che utilizza
+una FIFO per il calcolo di hash SHA256 dei file
+
+\section{Componenti principali}
+
+Client:
+server:
+
+\chapter{Tecnologie utilizzate}
+\section{Linguaggi usati}
+\begin{itemize}
+    \item Linguaggio: C
+    \item Sistema di build: Cmake (versione 3.10 o superiore)
+\end{itemize}
+
+\section{Librerie}
+\begin{itemize}
+    \item Pthread (POSIX Threads):
+        \begin{itemize}
+            \item pthread\_create(), pthread\_join(),pthread\_kill()
+            \item pthread\_mutex\_t(), pthread\_cond\_t()
+        \end{itemize}
+    \item OpenSSL: calcolo hash SHA256
+        \begin{itemize}
+            \item SHA256\_Init()
+            \item SHA256\_Update()
+            \item SHA256\_Final()
+        \end{itemize}
+    \item POSIX API:
+        \begin{itemize}
+            \item Gestione FIFO: mkfifo(), open(), read(), write()
+            \item Segnali: signal(), SIGINT, SIGTERM, SIGUSR1
+            \item File: stat(), fopen(), fread()
+        \end{itemize}
+\end{itemize}
+
+\chapter{Funzionalità implementate}
+\section{Requisiti per la sufficienza}
+\subsection{Server con FIFO}
+\subsection{Client con FIFO}
+\subsection{Threading concorrente}
+
+\section{Requisiti per il massimo voto}
+\subsection{Scheduling per dimensione file}
+\subsection{Thread pool fisso}
+\subsection{Caching percorso hash}
+\subsection{Gestione richieste duplicate}
+
+\section{Suggerimenti per la lode}
+\subsection{Thread pool}
+\subsection{Comandi console interattivi}
+
+
+\chapter{Discussione delle parti principali del codice}
+
+\chapter{Compilazione del Progetto}
+\chapter{Come usare il progetto}
+\chapter{Test automatici}
+
+\end{document}
