@@ -17,6 +17,12 @@
 \contentsline {subsection}{\numberline {3.3.1}Thread pool}{4}{}%
 \contentsline {subsection}{\numberline {3.3.2}Comandi console interattivi}{4}{}%
 \contentsline {chapter}{\numberline {4}Discussione delle parti principali del codice}{5}{}%
-\contentsline {chapter}{\numberline {5}Compilazione del Progetto}{6}{}%
-\contentsline {chapter}{\numberline {6}Come usare il progetto}{7}{}%
-\contentsline {chapter}{\numberline {7}Test automatici}{8}{}%
+\contentsline {chapter}{\numberline {5}Come Compilare il Progetto}{6}{}%
+\contentsline {section}{\numberline {5.1}Prerequisiti}{6}{}%
+\contentsline {section}{\numberline {5.2}Compilazione con Cmake}{6}{}%
+\contentsline {section}{\numberline {5.3}Ricompilazione in caso di problemi}{7}{}%
+\contentsline {chapter}{\numberline {6}Come usare il progetto}{8}{}%
+\contentsline {section}{\numberline {6.1}Lato Server}{8}{}%
+\contentsline {section}{\numberline {6.2}Lato Client}{8}{}%
+\contentsline {section}{\numberline {6.3}Terminazione del Server}{9}{}%
+\contentsline {chapter}{\numberline {7}Test automatici}{10}{}%

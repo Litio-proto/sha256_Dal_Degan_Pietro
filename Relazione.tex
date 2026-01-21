@@ -1,4 +1,7 @@
 \documentclass{report}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{listings, skins}
 
 \title{\Huge Documentazione SHA256\\[0.5cm]
     \Large Progetto: sistema server-client per calcolo hash SHA256
@@ -14,6 +17,7 @@
 \tableofcontents
 \newpage
 
+%capitolo 1
 \chapter{Architettura del sistema}
 Il progetto presenta un'architettura client-server basata su comunicazione che utilizza
 una FIFO per il calcolo di hash SHA256 dei file
@@ -23,6 +27,7 @@ una FIFO per il calcolo di hash SHA256 dei file
 Client:
 server:
 
+%capitolo 2
 \chapter{Tecnologie utilizzate}
 \section{Linguaggi usati}
 \begin{itemize}
@@ -51,6 +56,7 @@ server:
         \end{itemize}
 \end{itemize}
 
+%capitolo 3
 \chapter{Funzionalità implementate}
 \section{Requisiti per la sufficienza}
 \subsection{Server con FIFO}
@@ -67,11 +73,128 @@ server:
 \subsection{Thread pool}
 \subsection{Comandi console interattivi}
 
-
+%capitolo 4
 \chapter{Discussione delle parti principali del codice}
 
-\chapter{Compilazione del Progetto}
+%capitolo 5
+\chapter{Come Compilare il Progetto}
+\section{Prerequisiti}
+Per poter compilare il progetto bisogna avere dei prerequisiti minimi, ovvero avere i vari linguaggi aggiornati
+aggiornati alla versione minima necessaria.\\ Vediamo di seguito come controllare i prerequisiti:
+\begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
+    sudo apt-get Update
+    sudo apt-get install build-essential cmake libssl-dev
+    
+    gcc --version
+    cmake --version
+\end{tcblisting}
+Le prime due righe di codice servono a installare le dipendenze.\\
+Mentre le altre due righe servono per controllare le versioni dei linguaggi:
+\begin{itemize}
+    \item gcc deve avere come versione \(\geq\) 7.0
+    \item cmake deve avere come versione \(\geq\) 3.10
+\end{itemize}
+
+\section{Compilazione con Cmake}
+Ora andiamo a compilare con Cmake nella cartella build:
+\begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
+cd SHA256_DAL_DEGAN_PIETRO
+mkdir build
+cd build
+
+cmake ..
+make
+
+ls -l server client
+\end{tcblisting}
+le prime righe servono per: entrare nella cartella del progetto, creare la cartella build ed
+entrare nella cartella.
+"cmake .." serve per configurare il progetto, mentre make per compilarlo.
+"ls -l server client" un comando per controllare l'esistenza degli eseguibili nella cartella
+
+\section{Ricompilazione in caso di problemi}
+In caso di problemi si puo ripetere la compilazione da capo ripulendo prima completamente
+il progetto in caso di file residui da una precedente compilazione
+\begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
+rm -rf build/ CMakeCache.txt CMakeFiles/
+rm -f server client Makefile
+
+mkdir build && cd build
+cmake ..
+make
+\end{tcblisting}
+Le prime due righe di codice servono per fare una pulizia totale dei file, mentre le ultime
+tre righe di codice servono per riconfigurare e ricompilare.
+
+%capitolo 6
 \chapter{Come usare il progetto}
+\section{Lato Server}
+\begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
+cd build/
+./server
+\end{tcblisting}
+Se si è già all'interno della cartella build il primo comando possiamo saltarlo.\\
+"./server" serve per avviare l'eseguibile all'interno della build per avviare il server.\\
+Avviato il server ci verrà mostrata la lsta di comandi utilizzabili con affianco la loro
+funzione:
+\begin{itemize}
+    \item mostracomandi
+    \item mostracache
+    \item svuotacache
+    \item chiudi
+\end{itemize}
+
+\section{Lato Client}
+Su un altro terminale diverso dal server possiamo agire come dei client
+\begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
+cd build/
+
+./client <percorso_file>
+
+echo "file di test" > test.txt
+./client test.txt
+\end{tcblisting}
+Entriamo nella cartella build con la prima riga di comando, mentre il resto del codice presente
+è un esempio di sintassi di come funziona il client.\\
+La riga "./client <percorso\_file>" è un esempio di ricerca di un file.
+La riga "echo "file di test" > test.txt va a creare il file test.txt e ci scrive il testo
+grazie al comando echo. \\
+Se si vogliono fare richeste simultanee basta inserire il simbolo "\&" tra una richiesta e l'altra\\
+Nel caso ci sia un problema con un file assente o un file non trovato verrà visualizzato a schermo
+il problema riscontrato per aiutare l'utente all'uso del terminale
+
+\section{Terminazione del Server}
+Il server è terminabile in 3 modi diversi:
+\begin{itemize}
+    \item con il comando chiudi, come mostrato dalla console
+    \item CTRL C
+    \item CTRL Z
+\end{itemize}
+
+
+
+%capitolo 7
 \chapter{Test automatici}
+Il file "test.sh" esegue 6 test automatici per verificare:
+\begin{itemize}
+    \item Funzionamento base del server-client(compiendo una richiesta singola)
+    \item La gestione errori (cercando un file inesistente)
+    \item Funzionamento della possibilità di inserire richieste multiple(compiendo tre richieste insieme)
+    \item Il funzionamento della CHACHE (controllando il cache hit)
+    \item Il funzionamento della console
+    \item La gestione di mancanza di argomenti nella richiesta client
+\end{itemize}
+Andiamo ora a vedere la preparazione del test:
+\begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
+chmod +x test.sh
+
+# assicurati di aver compilato, come mostrato sopra, ed essere nella cartella dove è
+presente il file test.sh prima di procedere
+
+./test.sh
+
+\end{tcblisting}
+Verrano poi mostrati i vari test con scritto il loro scopo; infine il file terminera il server
+e verrano ripuliti i file di test creati 
 
 \end{document}
