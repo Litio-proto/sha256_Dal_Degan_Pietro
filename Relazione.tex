@@ -1,6 +1,7 @@
 \documentclass{report}
 \usepackage{listings}
 \usepackage[most]{tcolorbox}
+\usepackage{fancyvrb}
 \tcbuselibrary{listings, skins}
 
 \title{\Huge Documentazione SHA256\\[0.5cm]
@@ -18,15 +19,32 @@
 \newpage
 
 %capitolo 1
-\chapter{Architettura del sistema}
+\chapter{Architettura del sistema e struttura del progetto}
+Vediamo di seguito la struttura del progetto:
+\begin{Verbatim}[frame=single]
+    SHA256_DAL_DEGAN_PIETRO
+    │
+    ├─CMakeLists.txt
+    ├─src/
+    │   ├─client.c
+    │   └─server.c
+    ├─test.sh
+    └─Relazione.pdf
+\end{Verbatim}
+
 Il progetto presenta un'architettura client-server basata su comunicazione che utilizza
 una FIFO per il calcolo di hash SHA256 dei file
 
-\section{Componenti principali}
-
-Client:
-server:
-
+\section{Comunicazione tra componenti}
+\begin{itemize}
+    \item Il client invia una richiesta cone percorso file tramite /tmp/fiforichiesta (come vedremo negli esempi
+    di seguito)
+    \item Server riceve la richiesta e la accoda in base alla dimensione del file
+    \item La thread pool elabora la richiesta e la mette in ordine di priorità (crescente)
+    \item Il server calcola l'hash SHA256 o lo recupera dalla cache
+    \item Infine il server invia la risposta tramite FIFO al client tramite /tmp/fiforisposta[PID]
+    \item Il client riceve hash e termina
+\end{itemize}
 %capitolo 2
 \chapter{Tecnologie utilizzate}
 \section{Linguaggi usati}
@@ -57,25 +75,107 @@ server:
 \end{itemize}
 
 %capitolo 3
-\chapter{Funzionalità implementate}
-\section{Requisiti per la sufficienza}
-\subsection{Server con FIFO}
-\subsection{Client con FIFO}
-\subsection{Threading concorrente}
+\chapter{Funzionalità implementate in base alle richieste}
+\section{Server con FIFO}
+\begin{itemize}
+    \item ricezione richieste tramite /tmp/fiforichiesta
+    \item invio risposte tramite FIFO dedicata per il client
+    \item Gestione errori (file non trovato e errori I/O)
+\end{itemize}
 
-\section{Requisiti per il massimo voto}
-\subsection{Scheduling per dimensione file}
-\subsection{Thread pool fisso}
-\subsection{Caching percorso hash}
-\subsection{Gestione richieste duplicate}
+\section{Client con FIFO}
+\begin{itemize}
+    \item Validazione argomenti e esistenza file
+    \item Invio richiesta al server
+    \item Ricezione e visualizzazione hash
+    \item Timeout di 30 secondi
+\end{itemize}
 
-\section{Suggerimenti per la lode}
-\subsection{Thread pool}
-\subsection{Comandi console interattivi}
+\section{Threading concorrente}
+\begin{itemize}
+    \item Pool di 5 thread worker sempre attivi
+    \item Thread console per comandi interattivi
+    \item Elaborazione parallela di richieste multiple
+\end{itemize}
+
+\section{Scheduling per dimensione file}
+\begin{itemize}
+    \item priorità ai file più piccoli
+    \item implementazione con lista ordinata
+\end{itemize}
+
+\section{Thread pool fisso}
+\begin{itemize}
+    \item numero threads costanti=5
+    \item nessuna creazione o distruzione dinamica
+\end{itemize}
+
+\section{Caching percorso hash}
+\begin{itemize}
+    \item Cache in memoria con lista collegata
+    \item invalidazione automatica su modifica file
+    \item comandi console per la gestione della cache
+\end{itemize}
+
+\section{Gestione richieste duplicate}
+\begin{itemize}
+    \item sistema di prenotazione
+    \item attesa di thread successivi in caso di prenotazione gia effettuata
+    \item broadcast al completamento di una azione su un file per svegliare thread in attesa
+\end{itemize}
+\section{Thread pool}
+\begin{itemize}
+    \item thread prelevano richieste da coda condivisa
+    \item sincronizzazione con mutex  e condition variabile
+\end{itemize}
+
+\section{Comandi console interattivi}
+\begin{itemize}
+    \item mostracomandi
+    \item mostracache
+    \item svuotacache
+    \item chiudi
+\end{itemize}
 
 %capitolo 4
 \chapter{Discussione delle parti principali del codice}
+\section{Architettura del server}
+Il server adotta una architettura multi thread.\\
+All'avvio crea la FIFO principale "/tmp/fiforichiesta", avvia una pool di 5 thread worker e un thread
+dedicato alla console interattiva.\\
+Il ciclo principale legge continuamente le richieste dalla FIFO, estrae le informazioni (percorso del file,
+PID del client e la FIFO risposta) e determina le dimensioni del file tramite la funzione stat().\\
+Le richieste vengono inserite in una coda ordinata per dimensione, con i file più piccoli in testa.
+I thread workers prelevano le richieste della coda e le elaborano in parallelo.
 
+\section{Elaborazione delle richieste}
+Ogni thread worker segue un certo percorso: controlla l'esistenza di un file, consulta la cache
+per cercare l'hash già calcolato e controlla se un altro thread sta gia elaborando lo stesso file
+tramite il sistema di prenotazione.\\
+Se l'hash è in cache e il file non è stato modificato viene inviata la risposta, se un altro thread 
+sta elaborando lo stesso file, il thread corrente attende.
+Se necessario il thread calcola l'hash SHA256, aggiorna la cache, rimuove la prenotazione, e sveglia eventuali
+thread in attesa e invia la risposta al client.
+
+\section{Cache e sincronizzazione}
+La cache è una lista collegata dove ogni elemento memorizza: percorso, hash, dimensione e timestamp di modifica.
+Quando viene richiesto un file in cache il sistema confronta i timestamp e rimuove l'elemento se il file è cambiato.
+La sincronizzazione usa tre mutex separati (coda, prenotazione e cache) per minimizzare la contesa e massimizzare il
+parallelismo.\\
+Inoltre per gestire la cache a lato server avremo i comandi (mostracache e svuotacache).
+
+\section{Terminazione del server}
+Alla ricezione di SIGINT e SIGTERM, il server imposta la variabile "serverattivo" a zero, sveglia tutti i thread,
+sblocca il thread console inviando SIGUSR1 e chiude stdin, e attende la terminazione dei thread.\\
+Viene pulita la cache e rimuove la FIFO dal filesystem.
+
+\section{Architettura del client}
+Il client: valida gli argomenti (controlla che le richieste abbiano gli argomenti corretti e/o necessari),
+puo richiedere la verifica dell'esistenza dei file al server, quindi prepara e invia un messaggio di richiesta
+al server.
+Dopo l'invio, apre la FIFO in modalità non bloccante e implementa un polling. viene controllato periodicamente se
+sono arrivati i dati, verifica che la risposta corrisponda al file richiesto e ne visualizza l'hash o l'errore a
+seconda dell'output. Al termine rimuove sempre la FIFO.
 %capitolo 5
 \chapter{Come Compilare il Progetto}
 \section{Prerequisiti}
@@ -195,6 +295,6 @@ presente il file test.sh prima di procedere
 
 \end{tcblisting}
 Verrano poi mostrati i vari test con scritto il loro scopo; infine il file terminera il server
-e verrano ripuliti i file di test creati 
+e verrano ripuliti i file di test creati
 
 \end{document}
