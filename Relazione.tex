@@ -2,6 +2,8 @@
 \usepackage{listings}
 \usepackage[most]{tcolorbox}
 \usepackage{fancyvrb}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
 \tcbuselibrary{listings, skins}
 
 \title{\Huge Documentazione SHA256\\[0.5cm]
@@ -23,18 +25,23 @@
 Vediamo di seguito la struttura del progetto:
 \begin{Verbatim}[frame=single]
     SHA256_DAL_DEGAN_PIETRO
-    │
-    ├─CMakeLists.txt
-    ├─src/
-    │   ├─client.c
-    │   └─server.c
-    ├─test.sh
-    └─Relazione.pdf
+    |
+    +---CMakeLists.txt
+    |
+    +---src/
+    |    |
+    |    +---client.c
+    |    |
+    |    +---server.c
+    |
+    +---test.sh
+    +---Relazione.pdf
 \end{Verbatim}
+
 
 Il progetto presenta un'architettura client-server basata su comunicazione che utilizza
 una FIFO per il calcolo di hash SHA256 dei file
-
+\newpage
 \section{Comunicazione tra componenti}
 \begin{itemize}
     \item Il client invia una richiesta cone percorso file tramite /tmp/fiforichiesta (come vedremo negli esempi
@@ -188,13 +195,14 @@ aggiornati alla versione minima necessaria.\\ Vediamo di seguito come controllar
     gcc --version
     cmake --version
 \end{tcblisting}
+
 Le prime due righe di codice servono a installare le dipendenze.\\
 Mentre le altre due righe servono per controllare le versioni dei linguaggi:
 \begin{itemize}
     \item gcc deve avere come versione \(\geq\) 7.0
     \item cmake deve avere come versione \(\geq\) 3.10
 \end{itemize}
-
+\newpage
 \section{Compilazione con Cmake}
 Ora andiamo a compilare con Cmake nella cartella build:
 \begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
@@ -207,6 +215,7 @@ make
 
 ls -l server client
 \end{tcblisting}
+
 le prime righe servono per: entrare nella cartella del progetto, creare la cartella build ed
 entrare nella cartella.
 "cmake .." serve per configurare il progetto, mentre make per compilarlo.
@@ -223,6 +232,7 @@ mkdir build && cd build
 cmake ..
 make
 \end{tcblisting}
+
 Le prime due righe di codice servono per fare una pulizia totale dei file, mentre le ultime
 tre righe di codice servono per riconfigurare e ricompilare.
 
@@ -233,6 +243,7 @@ tre righe di codice servono per riconfigurare e ricompilare.
 cd build/
 ./server
 \end{tcblisting}
+
 Se si è già all'interno della cartella build il primo comando possiamo saltarlo.\\
 "./server" serve per avviare l'eseguibile all'interno della build per avviare il server.\\
 Avviato il server ci verrà mostrata la lsta di comandi utilizzabili con affianco la loro
@@ -243,7 +254,7 @@ funzione:
     \item svuotacache
     \item chiudi
 \end{itemize}
-
+\newpage
 \section{Lato Client}
 Su un altro terminale diverso dal server possiamo agire come dei client
 \begin{tcblisting}{listing engine=listings, listing only, colframe=black, title=\texttt{\scriptsize bash}}
@@ -254,6 +265,7 @@ cd build/
 echo "file di test" > test.txt
 ./client test.txt
 \end{tcblisting}
+
 Entriamo nella cartella build con la prima riga di comando, mentre il resto del codice presente
 è un esempio di sintassi di come funziona il client.\\
 La riga "./client <percorso\_file>" è un esempio di ricerca di un file.
@@ -294,7 +306,22 @@ presente il file test.sh prima di procedere
 ./test.sh
 
 \end{tcblisting}
+
 Verrano poi mostrati i vari test con scritto il loro scopo; infine il file terminera il server
 e verrano ripuliti i file di test creati
+
+\chapter{Difficoltà riscontrate}
+Nella creazione del Client non ho riscontrato particolari difficoltà. Ho dovuto fare un po' di debugging
+in alcune parti del programma ma nulla di complesso.
+
+Lato server invece è stato più arduo. In particolare, ho commesso alcuni errori di distrazione, ad esempio
+utilizzando variabili non corrette nelle operazini lock e unlock dei pthread mutex.\\
+Inoltre mi ha occupato molto tempo il capire come sistemare l'utilizzo di CTRL + C per terminare il server in modo
+sicuro. Alla fine sono riuscito a sistemare il problema, come visto in precedenza, liberando la "stdin"
+prima di terminare: con CTRL+Z o usando il comando chiudi, da me implementato, terminava il server, mentre con
+CTRL + C veniva mostrato il messaggio della terminazione sicura senza che il processo terminasse.
+
+In generale è stata la creazione del server a crearmi un pò di problemi, infatti il tempo impiegato per il server
+è stato decisamente maggiore, ma alla fine sono riuscito a risolvere tutti i problemi.
 
 \end{document}
