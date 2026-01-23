@@ -1,7 +1,0 @@
-chmod +x test.sh
-
-# assicurati di aver compilato, come mostrato sopra, ed essere nella cartella dove è
-presente il file test.sh prima di procedere
-
-./test.sh
-
